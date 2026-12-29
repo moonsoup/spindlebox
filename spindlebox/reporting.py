@@ -311,8 +311,8 @@ def collect_profile_coverage(ctx):
     untested until a real .js fixture existed.
     """
     from spindlebox.extract.base import EXT_MAP
-    from spindlebox.extract.profile_registry import all_profiles
-    from spindlebox.extract.ts_util import parse
+    from spindlebox.extract.profile_registry import all_profiles, grammar_name
+    from spindlebox.extract.ts_util import MissingGrammar, parse
 
     fixture_root = Path(ctx.get("fixture_root", "tests/fixtures"))
     files_by_lang: dict[str, list[Path]] = {}
@@ -328,17 +328,19 @@ def collect_profile_coverage(ctx):
         declared |= set(prof.writes.get("assign", ())) | set(prof.writes.get("update", ()))
         if prof.calls.get("node"):
             declared.add(prof.calls["node"])
+        declared.update(prof.calls.get("variants", {}))
         declared |= {r["node"] for r in prof.imports}
 
         files = files_by_lang.get(lang, [])
         observed: set[str] = set()
-        grammar = prof.grammar or {}
+        unavailable = None
         for f in files:
-            gname = grammar.get("name", lang)
-            for suffix, alt in grammar.get("by_suffix", {}).items():
-                if f.name.endswith(suffix):
-                    gname = alt
-            stack = [parse(gname, f.read_text(errors="replace")).root_node]
+            gname = grammar_name(lang, f.name, prof.grammar)
+            try:
+                stack = [parse(gname, f.read_text(errors="replace")).root_node]
+            except MissingGrammar as e:
+                unavailable = str(e)
+                break
             while stack:
                 n = stack.pop()
                 observed.add(n.type)
@@ -349,7 +351,7 @@ def collect_profile_coverage(ctx):
             "fixture_files": len(files),
             "declared": len(declared),
             "exercised": len(declared) - len(missing),
-            "missing": ", ".join(missing) or "—",
+            "missing": unavailable or ", ".join(missing) or "—",
         })
     ctx.update(title="Profile coverage — declared node types vs fixture corpus",
                columns=["language", "fixture_files", "declared", "exercised", "missing"],

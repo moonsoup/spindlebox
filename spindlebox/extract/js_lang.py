@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from spindlebox.extract.base import RawDecl, RawParam
+from spindlebox.extract.profile_registry import grammar_name
 from spindlebox.extract.ts_util import parse, preceding_doc, text, walk, walk_own
 
 FUNC_TYPES = {
@@ -187,9 +188,7 @@ def _is_async(node) -> bool:
 
 
 def extract_js_file(rel_path: str, source: str, language: str) -> list[RawDecl]:
-    grammar = "tsx" if rel_path.endswith(".tsx") else (
-        "typescript" if language == "typescript" else "javascript"
-    )
+    grammar = grammar_name(language, rel_path)
     tree = parse(grammar, source)
     root = tree.root_node
     imports = _collect_imports(root)

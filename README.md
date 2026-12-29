@@ -3,15 +3,15 @@
 **Live status:** [moonsoup.github.io/spindlebox](https://moonsoup.github.io/spindlebox/) ·
 MIT licensed · [sponsor](https://github.com/sponsors/moonsoup)
 
-**The SPIndleframe indexer.** SPIndlebox empirically decomposes any codebase — Python,
-JavaScript/TypeScript, Go, Rust, Bash, Java — into an **SPI (Serialized Process Index)**: a
-nested, addressable, data-driven index of every statically discoverable function, so that:
+**The SPIndleframe indexer.** SPIndlebox indexes source code — Python,
+JavaScript/TypeScript, Go, Rust, Bash, Java, C, Ruby, PHP — into an **SPI (Serialized Process Index)**: a
+nested, addressable, data-driven index of recognized functions, so that:
 
 1. **Duplicate work surfaces before it happens** — `spindlebox search <concept> --all-projects`
    answers "do I already have this?" across every indexed repo (anti-bloat).
-2. **Migration scaffolding to Rust (or any language) is mechanical** — the SPI carries normalized
+2. **Migration scaffolding to Rust** — the SPI carries normalized
    signatures, state-capture classification (Fn/FnMut/FnOnce), and a context-normalized
-   calling convention; `spindlebox generate --lang rust` emits a compilable skeleton crate.
+   calling convention; `spindlebox generate --lang rust` emits a skeleton crate.
 
 ## The naming structure
 
@@ -23,7 +23,7 @@ nested, addressable, data-driven index of every statically discoverable function
 
 ## The SPIndleframe model
 
-- **Itemized functions**: every function/method/closure/lambda is an item with a sticky
+- **Itemized functions**: each recognized function, method, closure or lambda becomes an item with a sticky
   ordinal and a hierarchical dotted address (`src.utils.io.Reader.read_lines`).
 - **Arrays as operation groups, one element type per array**: within each group, members
   are partitioned by signature class (`op_arrays`) — enforced by `spindlebox validate`.
@@ -83,19 +83,22 @@ exit codes is in [the housekeeping guide](docs/guide/housekeeping.md).
 
 ## Adding a language
 
-Both directions are declarative JSON profiles — no extractor or backend module,
-no AI required. Any indexed language regenerates into any output language
-(Go in, Java out is one command); Java exists end-to-end as pure data. The
-anatomy walkthrough and copy-paste checklists are in
-[the language guide](docs/guide/languages.md).
+Input profiles describe extraction rules. Output profiles describe skeleton
+generation. Some languages also need custom code. See the
+[language guide](docs/guide/languages.md) for the two workflows.
 
 ## Notes & limits
 
+- Ruby (`.rb`) and PHP (`.php` with an opening tag) are indexing inputs.
+  Reindex after upgrading. Neither has a runtime adapter or output backend.
+  Ruby blocks contribute to their enclosing method, and visibility is not recorded.
+  PHP namespace names qualify addresses, but call resolution does not interpret
+  imports or trait composition. See [syntax evidence and coverage](docs/structure.md)
+  for examples and limits.
 - Bash functions are inherently one signature class (`argv → stdout/exit code`) — correct
   per the model, just degenerate.
 - Untyped dynamic code normalizes to `any`, which weakens dedup value; `--strict` surfaces it.
-- Grammar wheels are pinned (official tree-sitter org packages only); node-type queries are
-  isolated per language module so grammar bumps are localized.
+- Grammar wheels are pinned. Grammar changes can affect extraction profiles and syntax evidence.
 - Related work: Google's [Ramble](https://github.com/GoogleCloudPlatform/ramble) (SC-W '23)
   applies the same data-driven, composable-collections philosophy to HPC experiments;
   SPIndleframe applies it to function-level code structure.

@@ -353,6 +353,9 @@ def _table(s: str, table: dict) -> str:
             s = s[len(prefix):].strip()
     if not s:
         return table.get("unannotated", "any")
+    nullable = table.get("nullable_prefix")
+    if nullable and s.startswith(nullable):
+        return f"option<{_table(s[len(nullable):], table)}>"
     simple = table.get("simple", {})
     if s in simple:
         return simple[s]

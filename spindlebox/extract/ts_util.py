@@ -7,10 +7,17 @@ from tree_sitter import Language, Node, Parser
 _LANGS: dict[str, Language] = {}
 
 
+class MissingGrammar(ImportError):
+    """The profile's grammar package itself is absent."""
+
+
 def get_language(name: str) -> Language:
     if name in _LANGS:
         return _LANGS[name]
-    if name == "javascript":
+    if name == "python":
+        import tree_sitter_python as mod
+        lang = Language(mod.language())
+    elif name == "javascript":
         import tree_sitter_javascript as mod
         lang = Language(mod.language())
     elif name == "typescript":
@@ -36,7 +43,13 @@ def get_language(name: str) -> Language:
         spec = grammar_for(name)
         if spec is None:
             raise ValueError(f"no tree-sitter grammar for '{name}'")
-        mod = importlib.import_module(spec["module"])
+        module = spec["module"]
+        try:
+            mod = importlib.import_module(module)
+        except ModuleNotFoundError as e:
+            if e.name != module:  # a broken dependency inside an installed grammar
+                raise
+            raise MissingGrammar(f"install {module.replace('_', '-')}") from e
         lang = Language(getattr(mod, spec["attr"])())
     _LANGS[name] = lang
     return lang
