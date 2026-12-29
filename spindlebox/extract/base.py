@@ -38,6 +38,10 @@ STATE_TO_TRAIT = {
 }
 
 
+class MissingGrammar(ModuleNotFoundError):
+    """The profile's grammar package itself is absent."""
+
+
 @dataclass
 class RawParam:
     name: str
@@ -144,13 +148,22 @@ _register_profiles()
 
 
 def normalize_langs(langs: list[str] | None) -> list[str]:
+    from spindlebox.extract.profile_registry import ISOLATED_LANGUAGES
+
+    defaults = [name for name in ALL_LANGS if name not in ISOLATED_LANGUAGES]
     if not langs:
-        return list(ALL_LANGS)
+        return defaults
     out = []
     for lang in langs:
         lang = LANG_ALIASES.get(lang.strip().lower(), lang.strip().lower())
+        if lang == "default":
+            out.extend(name for name in defaults if name not in out)
+            continue
         if lang not in ALL_LANGS:
-            raise ValueError(f"unknown language '{lang}' (known: {ALL_LANGS})")
+            optional = any(isinstance(name, str) and name.strip().lower() in ISOLATED_LANGUAGES
+                           for name in langs)
+            known = ALL_LANGS if optional else defaults
+            raise ValueError(f"unknown language '{lang}' (known: {known})")
         if lang not in out:
             out.append(lang)
     return out

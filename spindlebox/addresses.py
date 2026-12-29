@@ -43,14 +43,15 @@ def module_parts(rel_file: str) -> list[str]:
     return [p.replace(".", "_") for p in parts]
 
 
-def make_address(rel_file: str, scope_chain: list[str], name: str, line: int) -> str:
+def make_address(rel_file: str, scope_chain: list[str], name: str, line: int,
+                 *, literal_name: bool = False) -> str:
     """Dotted hierarchical address: path (ext stripped, / → .) + scope chain + name.
 
     Anonymous items (lambdas, unnamed closures) address as <scope>#<line>.
     """
     parts = module_parts(rel_file)
     parts += list(scope_chain)
-    if name in _ANON_NAMES or name.startswith("<"):
+    if not literal_name and (name in _ANON_NAMES or name.startswith("<")):
         return ".".join(parts) + f"#{line}"
     return ".".join([*parts, name])
 

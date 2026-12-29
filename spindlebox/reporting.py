@@ -310,17 +310,23 @@ def collect_profile_coverage(ctx):
     no test has ever run — the exact gap that let the javascript profile go
     untested until a real .js fixture existed.
     """
-    from spindlebox.extract.base import EXT_MAP
+    from spindlebox.extract.base import EXT_MAP, normalize_langs
     from spindlebox.extract.profile_registry import all_profiles, grammar_name
     from spindlebox.extract.ts_util import MissingGrammar, parse
 
     fixture_root = Path(ctx.get("fixture_root", "tests/fixtures"))
+    selected = set(normalize_langs(None))
+    langs = ctx.get("langs")
+    if isinstance(langs, list):
+        selected.update(name.strip().lower() for name in langs if isinstance(name, str))
     files_by_lang: dict[str, list[Path]] = {}
     for p in sorted(fixture_root.rglob("*")):
         if p.is_file() and ".spi" not in p.parts:
             files_by_lang.setdefault(EXT_MAP.get(p.suffix.lower(), ""), []).append(p)
     rows = []
-    for lang, prof in sorted(all_profiles().items()):
+    profiles = all_profiles()
+    for lang in sorted(profiles.keys() & selected):
+        prof = profiles[lang]
         if not prof.walker:
             continue
         declared: set[str] = set(prof.declarations) | set(prof.containers)
@@ -328,7 +334,8 @@ def collect_profile_coverage(ctx):
         declared |= set(prof.writes.get("assign", ())) | set(prof.writes.get("update", ()))
         if prof.calls.get("node"):
             declared.add(prof.calls["node"])
-        declared.update(prof.calls.get("variants", {}))
+        if prof.calls.get("cover_variants"):
+            declared.update(prof.calls.get("variants", {}))
         declared |= {r["node"] for r in prof.imports}
 
         files = files_by_lang.get(lang, [])

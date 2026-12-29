@@ -63,6 +63,7 @@ def _reverse_call_map(items: list[Item]) -> dict[str, set[str]]:
     item, while under-crediting reports live code as dead — and the second error
     is the one that made `gaps` unusable (#17).
     """
+    pools = {i.address: i.resolution_pool for i in items}
     by_name: dict[str, list[str]] = {}
     for item in items:
         by_name.setdefault(item.name, []).append(item.address)
@@ -73,28 +74,26 @@ def _reverse_call_map(items: list[Item]) -> dict[str, set[str]]:
             if callee.startswith("ambiguous:"):
                 name = callee[len("ambiguous:"):].rsplit(".", 1)[-1]
                 for address in by_name.get(name, []):
-                    if address != item.address:
+                    if address != item.address and pools[address] == pools[item.address]:
                         callers.setdefault(address, set()).add(item.address)
-            elif not callee.startswith(("external:", "builtin:")):
+            elif (not callee.startswith(("external:", "builtin:"))
+                  and pools.get(callee) == pools[item.address]):
                 callers.setdefault(callee, set()).add(item.address)
     return callers
 
 
 def _dead_items(idx: ScaIndex) -> list[dict]:
     callers = _reverse_call_map(idx.items)
-    all_provides: set[str] = set()
-    all_requires: set[str] = set()
-    for it in idx.items:
-        all_provides |= set(it.ctx_adapter.provides)
-        all_requires |= set(it.ctx_adapter.requires)
+    all_provides = {(it.resolution_pool, k) for it in idx.items for k in it.ctx_adapter.provides}
+    all_requires = {(it.resolution_pool, k) for it in idx.items for k in it.ctx_adapter.requires}
     is_entry = _entry_point_check(idx)
     in_reached_table = live_members(idx)
     out = []
     for item in idx.items:
         if item.address in callers or is_entry(item) or item.address in in_reached_table:
             continue
-        provides_edge = bool(set(item.ctx_adapter.provides) & all_requires)
-        consumes_edge = bool(set(item.ctx_adapter.requires) & all_provides)
+        provides_edge = any((item.resolution_pool, k) in all_requires for k in item.ctx_adapter.provides)
+        consumes_edge = any((item.resolution_pool, k) in all_provides for k in item.ctx_adapter.requires)
         if provides_edge or consumes_edge:
             continue
         out.append({
@@ -154,17 +153,15 @@ def _unreachable_islands(idx: ScaIndex, dead: set[str]) -> list[dict]:
 
 
 def _unprovided_ctx_keys(idx: ScaIndex) -> list[dict]:
-    provided = set(idx.ctx_schema) & {
-        k for it in idx.items for k in it.ctx_adapter.provides
-    }
-    provided |= {k for it in idx.items for k in it.ctx_adapter.provides}
+    provided = {(it.resolution_pool, k) for it in idx.items for k in it.ctx_adapter.provides}
     out = []
-    seen: set[str] = set()
+    seen: set[tuple[str, str]] = set()
     for item in idx.items:
         for key in item.ctx_adapter.requires:
-            if key in provided or key in seen:
+            scoped = (item.resolution_pool, key)
+            if scoped in provided or scoped in seen:
                 continue
-            seen.add(key)
+            seen.add(scoped)
             high = key.endswith("_result")  # producer naming convention → expected a producer
             out.append({
                 "kind": "unprovided_ctx_key", "address": item.address,
