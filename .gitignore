@@ -8,6 +8,7 @@ build/
 .ruff_cache/
 .sca/
 .spi/
+.stop-guessing/
 slamface/.env
 slamface/.local/
 slamface/.env.ops
