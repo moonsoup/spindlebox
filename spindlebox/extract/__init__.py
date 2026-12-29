@@ -25,6 +25,7 @@ from spindlebox.extract.profile_registry import (
     entry_points_for,
     stdlib_calls_for,
 )
+from spindlebox.extract.ts_util import MissingGrammar
 from spindlebox.schema import (
     CtxAdapter,
     Deps,
@@ -156,6 +157,9 @@ def build_index(
             file_decls = _extract_file(lang, rel, source)
             found = _extract_fn_tables(lang, rel, source, file_decls)
             file_types = _extract_types(lang, rel, source)
+        except MissingGrammar as e:
+            errors.append(f"{rel} ({e})")
+            continue
         except SyntaxError as e:
             errors.append(f"{rel}: parse failed ({e})")
             continue

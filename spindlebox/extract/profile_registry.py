@@ -115,6 +115,16 @@ def profile_for(language: str) -> LanguageProfile | None:
     return all_profiles().get(language)
 
 
+def grammar_name(language: str, path: str, spec: dict | None = None) -> str:
+    """Use the same suffix overrides for indexing and syntax evidence."""
+    if spec is None:
+        spec = grammar_for(language) or {}
+    for suffix, alternate in spec.get("by_suffix", {}).items():
+        if path.lower().endswith(suffix.lower()):
+            return alternate
+    return spec.get("name", language)
+
+
 def grammar_for(name: str) -> dict | None:
     prof = all_profiles().get(name)
     return prof.grammar if prof is not None else None

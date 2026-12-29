@@ -16,6 +16,7 @@ from spindlebox.extract.profile_registry import (
     LanguageProfile,
     datatypes_for,
     fn_tables_for,
+    grammar_name,
     meta_spec,
 )
 from spindlebox.extract.ts_util import parse, preceding_doc, text, walk, walk_own
@@ -78,11 +79,7 @@ class ProfileWalker:
         self.source = source
         self.boundaries = set(profile.boundaries)
         self.decls: list[RawDecl] = []
-        grammar = profile.grammar or {}
-        gname = grammar.get("name", profile.language)
-        for suffix, alt in grammar.get("by_suffix", {}).items():
-            if rel_path.endswith(suffix):
-                gname = alt
+        gname = grammar_name(profile.language, rel_path, profile.grammar)
         self.tree = parse(gname, source)
         self.root = self.tree.root_node
         self.imports = self._collect_imports()
@@ -166,7 +163,11 @@ class ProfileWalker:
             if not names:
                 fallback = rule.get("fallback", "arg{i}")
                 names = [fallback.format(i=len(out))]
-            out.extend(RawParam(name=n, raw_type=tp, kind=kind) for n in names)
+            default = pd.child_by_field_name(rule["default_field"]) if "default_field" in rule else None
+            out.extend(RawParam(name=n.removeprefix(rule.get("strip_prefix", "")),
+                                raw_type=tp, kind=kind,
+                                default=text(default) if default is not None else None)
+                       for n in names)
         return out
 
     # ------------------------------------------------- declared/writes/reads
@@ -239,21 +240,36 @@ class ProfileWalker:
         reads = {r for r in self._reads(node) if r not in own and r in anc_declared}
         return "reads_captured" if reads else "pure"
 
+    def _body_nodes(self, node, boundaries):
+        body = _field_or_self(node, "body")
+        # An expression body can itself be the call or assignment. A nested
+        # arrow owns its expression, even when it is the whole outer body.
+        if body != node and self.p.declarations.get(node.type, {}).get("expression_body"):
+            if body.type in boundaries:
+                return
+            yield body
+        yield from walk_own(body, boundaries)
+
     def _instance_state(self, node) -> str:
         spec = self.p.instance
         prefix = spec.get("member_prefix", "this.")
-        body = _field_or_self(node, "body")
+        if promoted := spec.get("promoted_parameter"):
+            params = node.child_by_field_name("parameters")
+            if params and any(p.type == promoted for p in params.named_children):
+                return "mutates_instance"
         reads = False
-        for n in walk_own(body, self.boundaries):
+        for n in self._body_nodes(node, self.boundaries):
             if n.type in spec.get("assign", ()) :
                 left = n.child_by_field_name("left")
                 if left is not None and text(left).startswith(prefix):
                     return "mutates_instance"
             elif n.type in spec.get("update", ()):
-                if text(n).startswith(prefix):
+                target = _field_or_self(n, spec.get("update_field"))
+                if text(target).startswith(prefix):
                     return "mutates_instance"
             elif n.type == spec.get("this_node", "this"):
-                reads = True
+                if "this_text" not in spec or text(n) == spec["this_text"]:
+                    reads = True
         return "reads_instance" if reads else "pure"
 
     # ---------------------------------------------------------------- calls
@@ -268,21 +284,22 @@ class ProfileWalker:
         it the output is exactly what it always was.
         """
         spec = self.p.calls
-        body = _field_or_self(node, "body")
         boundaries = set(spec.get("boundaries", []))
         calls: list[str] = []
-        for n in walk_own(body, boundaries):
+        for n in self._body_nodes(node, boundaries):
             if params is not None:
                 marker = self._indirect_call(n, node, params, tables)
                 if marker is not None:
                     if marker not in calls:
                         calls.append(marker)
                     continue
-            if n.type != spec.get("node"):
+            variant = spec.get("variants", {}).get(n.type)
+            if variant is None and n.type != spec.get("node"):
                 continue
-            if "compose" in spec:
-                obj = n.child_by_field_name(spec["compose"]["object"])
-                name = n.child_by_field_name(spec["compose"]["name"])
+            rule = variant or spec
+            if "compose" in rule:
+                obj = n.child_by_field_name(rule["compose"]["object"])
+                name = n.child_by_field_name(rule["compose"]["name"])
                 if name is None:
                     continue
                 raw = (text(obj) + "." if obj is not None else "") + text(name)
@@ -291,6 +308,8 @@ class ProfileWalker:
                 if fn is None:
                     continue
                 raw = text(fn)
+            if sep := spec.get("namespace_separator"):
+                raw = raw.removeprefix(sep).replace(sep, ".")
             if spec.get("known_only") and raw not in self.known_fn_names:
                 continue
             if self.call_re is not None and not self.call_re.match(raw):
@@ -537,6 +556,16 @@ class ProfileWalker:
             spec = self.p.declarations.get(t)
             if container is not None:
                 cname = text(child.child_by_field_name(container.get("name_field", "name")))
+                if container.get("role") == "namespace":
+                    # Braced namespaces own their body. A semicolon instead
+                    # changes the scope of subsequent siblings until the next header.
+                    parts = cname.split(container["separator"]) if cname else []
+                    body = child.child_by_field_name("body")
+                    if body is None:
+                        scope = classes = parts
+                    else:
+                        self._visit(body, parts, parts, anc_declared, in_func)
+                    continue
                 if container.get("name_strip_generics"):
                     cname = cname.split("<")[0].strip()
                 if not cname:
@@ -578,7 +607,15 @@ class ProfileWalker:
             returns_norm = HOOKS[self.p.returns_norm_hook](self, node)
         self.emit(node, name, kind, scope, classes, params, state, returns_raw, returns_norm)
         static_mod = spec.get("static_modifier")
-        if kind == "method" and static_mod and _has_modifier(node, static_mod):
+        static = spec.get("static", False)
+        if container := spec.get("static_container"):
+            parent = node.parent
+            while parent and parent.type not in self.p.containers and parent.type not in self.boundaries:
+                if parent.type == container:
+                    static = True
+                    break
+                parent = parent.parent
+        if static or (kind == "method" and static_mod and _has_modifier(node, static_mod)):
             self.decls[-1].static = True
         mode = spec.get("recurse_scope", "name" if isinstance(name_spec, dict) else "anon")
         if mode == "same":
@@ -595,6 +632,8 @@ def _has_modifier(node, modifier: str) -> bool:
     """The declaration carries ``modifier`` (e.g. Java ``static``) among its
     ``modifiers`` children -- the receiverless-method signal (#45)."""
     for child in node.children:
+        if child.type == modifier + "_modifier":
+            return True
         if child.type == "modifiers":
             return any(text(m) == modifier for m in child.children)
     return False

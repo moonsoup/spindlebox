@@ -133,11 +133,8 @@ def cmd_index(args) -> int:
         f"{len(idx.signature_classes)} signature classes, "
         f"{len(idx.ctx_schema)} ctx keys, languages: {', '.join(langs) or 'none'}"
     )
-    for e in getattr(idx, "parse_errors", []):
-        print(f"  skipped: {e}", file=sys.stderr)
     if idx.parse_errors:
-        print(f"  NOTE: {len(idx.parse_errors)} file(s) skipped — recorded in the "
-              f"index; 'validate' warns, '--strict' fails on them", file=sys.stderr)
+        print("skipped: " + ", ".join(idx.parse_errors), file=sys.stderr)
     for w in warnings if args.verbose else []:
         print(f"  warning: {w}", file=sys.stderr)
     if errors:
@@ -256,7 +253,7 @@ def cmd_search(args) -> int:
             else:
                 continue
             results.append((score, pname, item))
-    if not results:
+    if not results and not args.json:
         print("no matches")
         return 0
     results.sort(key=lambda r: (-r[0], r[1], r[2].address))

@@ -1,0 +1,139 @@
+{
+  "language": "ruby",
+  "extensions": [
+    ".rb"
+  ],
+  "grammar": {
+    "module": "tree_sitter_ruby",
+    "attr": "language",
+    "name": "ruby"
+  },
+  "walker": true,
+  "mode": "nested",
+  "boundaries": [
+    "method",
+    "singleton_method",
+    "lambda"
+  ],
+  "containers": {
+    "module": {
+      "role": "class",
+      "name_field": "name"
+    },
+    "class": {
+      "role": "class",
+      "name_field": "name"
+    }
+  },
+  "calls": {
+    "node": "call",
+    "compose": {
+      "object": "receiver",
+      "name": "method"
+    },
+    "boundaries": [
+      "method",
+      "singleton_method",
+      "lambda"
+    ],
+    "pattern": "^[\\w$]+(?:\\.[\\w$]+)*[!?]?$"
+  },
+  "params": {
+    "nodes": {
+      "identifier": {
+        "bare_text": true
+      },
+      "optional_parameter": {
+        "name_field": "name",
+        "default_field": "value"
+      },
+      "keyword_parameter": {
+        "kind": "keyword",
+        "name_field": "name",
+        "default_field": "value"
+      },
+      "splat_parameter": {
+        "name_field": "name",
+        "default_field": "value",
+        "kind": "variadic"
+      },
+      "hash_splat_parameter": {
+        "name_field": "name",
+        "default_field": "value",
+        "kind": "kwvariadic"
+      },
+      "block_parameter": {
+        "name_field": "name",
+        "default_field": "value"
+      }
+    }
+  },
+  "declarations": {
+    "method": {
+      "static_container": "singleton_class",
+      "expression_body": true,
+      "kind": "auto",
+      "name": {
+        "field": "name"
+      },
+      "capture": "instance_this"
+    },
+    "singleton_method": {
+      "expression_body": true,
+      "static": true,
+      "kind": "auto",
+      "name": {
+        "field": "name"
+      },
+      "capture": "instance_this"
+    },
+    "lambda": {
+      "kind": "closure",
+      "name": "<lambda>",
+      "capture": "instance_this"
+    }
+  },
+  "instance": {
+    "assign": [
+      "assignment",
+      "operator_assignment"
+    ],
+    "member_prefix": "@",
+    "this_node": "instance_variable"
+  },
+  "meta": {
+    "parent": {},
+    "decorators": {
+      "absent": "decorators recognition is not implemented in this profile."
+    },
+    "takes_fn": {
+      "absent": "takes_fn recognition is not implemented in this profile."
+    },
+    "returns_fn": {
+      "absent": "returns_fn recognition is not implemented in this profile."
+    },
+    "param_calls": {
+      "absent": "param_calls recognition is not implemented in this profile."
+    },
+    "table_calls": {
+      "absent": "table_calls recognition is not implemented in this profile."
+    }
+  },
+  "fn_tables": {
+    "unsupported": "Dynamic registries are not extracted."
+  },
+  "builtins": [
+    "puts",
+    "print",
+    "raise",
+    "require"
+  ],
+  "entry_points": {
+    "names": [
+      "main"
+    ]
+  },
+  "datatypes": {
+    "unsupported": "Class properties are not mapped to records yet."
+  }
+}
