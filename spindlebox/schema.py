@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -201,6 +202,11 @@ class Item:
     #: profile. Omitted when False, so an index without it is unchanged on disk
     #: and generation keeps the receiver exactly as before.
     static: bool = False
+
+    @cached_property
+    def resolution_pool(self) -> str:
+        from spindlebox.extract.profile_registry import resolution_pool
+        return resolution_pool(self.language)
 
     def to_dict(self) -> dict:
         d = {
@@ -463,6 +469,8 @@ class ScaIndex:
     #: meaningful on an index whose ``markers`` include ``types``. Serialized as
     #: a top-level section, omitted when empty, like ``fn_tables``.
     types: list[TypeDecl] = field(default_factory=list)
+    # Remember an explicit selection only when it opts into additional languages.
+    langs: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         d = {
@@ -486,6 +494,8 @@ class ScaIndex:
             # under `project`, beside the version that wrote them: the top-level
             # key set is read by hand elsewhere and is pinned (test_sidecar)
             d["project"]["markers"] = self.markers
+        if self.langs:
+            d["project"]["langs"] = self.langs
         if self.constructs:
             d["project"]["constructs"] = self.constructs
         if self.fn_tables:
@@ -519,6 +529,7 @@ class ScaIndex:
             retired_ordinals=list(d.get("retired_ordinals", [])),
             parse_errors=list(d.get("parse_errors", [])),
             files=dict(d.get("files", {})),
+            langs=list(project.get("langs", [])),
             markers=list(project.get("markers", [])),
             constructs={k: list(v) for k, v in project.get("constructs", {}).items()},
             fn_tables=[FnTable.from_dict(t) for t in d.get("fn_tables", [])],

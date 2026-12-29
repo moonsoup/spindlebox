@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from tree_sitter import Parser
+from tree_sitter import Language, Parser
 
 from spindlebox.extract.base import EXT_MAP
 from spindlebox.extract.profile_registry import grammar_name
@@ -26,7 +26,11 @@ def structure(index: ScaIndex, root: Path, file: str) -> dict:
     if language is None:
         raise ValueError(f"no syntax grammar for indexed file {file}")
     grammar = grammar_name(language, file)
-    parser_language = get_language(grammar)
+    if grammar == "python":
+        import tree_sitter_python
+        parser_language = Language(tree_sitter_python.language())
+    else:
+        parser_language = get_language(grammar)
     tree = Parser(parser_language).parse(source)
     nodes = []
     spans = {}
@@ -42,10 +46,19 @@ def structure(index: ScaIndex, root: Path, file: str) -> dict:
             spans.setdefault(span, []).append(number)
         for i in reversed(range(node.child_count)):
             pending.append((node.child(i), number, node.field_name_for_child(i)))
-    items = [dict(address=item.address, ordinal=item.ordinal, kind=item.kind,
-                  span=item.span, candidates=spans.get(tuple(item.span), []))
-             for item in index.items if item.file == file]
-    return dict(version=1, file=file, hash=digest, language=language, grammar=grammar,
+    span_ids = {}
+    records = []
+    items = []
+    for item in index.items:
+        if item.file != file:
+            continue
+        span = tuple(item.span)
+        if span not in span_ids:
+            span_ids[span] = len(records)
+            records.append(dict(span=span, candidates=spans.get(span, [])))
+        items.append(dict(address=item.address, ordinal=item.ordinal, kind=item.kind,
+                          span_id=span_ids[span]))
+    return dict(version=2, spans=records, file=file, hash=digest, language=language, grammar=grammar,
                 grammar_version=parser_language.semantic_version,
                 has_errors=tree.root_node.has_error, nodes=nodes, items=items)
 

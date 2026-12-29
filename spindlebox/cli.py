@@ -99,7 +99,7 @@ def cmd_stale(args) -> int:
     if args.check_new:
         from spindlebox.extract.base import discover_files, normalize_langs
 
-        current = [rel for rel, _lang in discover_files(root, normalize_langs(None))]
+        current = [rel for rel, _lang in discover_files(root, normalize_langs(idx.langs))]
     report = staleness.stale_report(idx, root, current=current)
     if args.json:
         print(json.dumps(report, indent=1))
@@ -133,8 +133,11 @@ def cmd_index(args) -> int:
         f"{len(idx.signature_classes)} signature classes, "
         f"{len(idx.ctx_schema)} ctx keys, languages: {', '.join(langs) or 'none'}"
     )
+    for e in getattr(idx, "parse_errors", []):
+        print(f"  skipped: {e}", file=sys.stderr)
     if idx.parse_errors:
-        print("skipped: " + ", ".join(idx.parse_errors), file=sys.stderr)
+        print(f"  NOTE: {len(idx.parse_errors)} file(s) skipped — recorded in the "
+              f"index; 'validate' warns, '--strict' fails on them", file=sys.stderr)
     for w in warnings if args.verbose else []:
         print(f"  warning: {w}", file=sys.stderr)
     if errors:
@@ -253,7 +256,7 @@ def cmd_search(args) -> int:
             else:
                 continue
             results.append((score, pname, item))
-    if not results and not args.json:
+    if not results:
         print("no matches")
         return 0
     results.sort(key=lambda r: (-r[0], r[1], r[2].address))
@@ -272,12 +275,13 @@ def cmd_deps(args) -> int:
     item = resolve_item(idx, args.selector)
     _warn_if_stale(idx, _root, [item], fail=False)
     if args.reverse:
-        callers = [i for i in idx.items if item.address in i.deps.calls]
+        pool = [i for i in idx.items if i.resolution_pool == item.resolution_pool]
+        callers = [i for i in pool if item.address in i.deps.calls]
         # An `ambiguous:` edge names something this index defines more than once, so the
         # call is real but its target is uncertain. Reporting these separately keeps the
         # certain list exact while no longer hiding the edge entirely (#17).
         possible = [
-            i for i in idx.items
+            i for i in pool
             if i.address != item.address and i not in callers
             and any(c.startswith("ambiguous:")
                     and c[len("ambiguous:"):].rsplit(".", 1)[-1] == item.name
@@ -606,7 +610,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("index", help="build/refresh the SCA index for a repo")
     p.add_argument("path", nargs="?", default=".")
     p.add_argument("--name", help="project name (default: directory name)")
-    p.add_argument("--langs", help="comma-separated: python,javascript,typescript,go,rust,bash")
+    p.add_argument("--langs", help="comma-separated languages, e.g. default,ruby,php "
+                   "(remembered when Ruby or PHP is enabled; use default to reset)")
     p.add_argument("--strict", action="store_true", help="'any'-typed signatures are errors")
     p.add_argument("--no-register", action="store_true")
     p.add_argument("--verbose", action="store_true")

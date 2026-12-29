@@ -55,6 +55,62 @@ def _dotted_name(raw: str) -> str | None:
     return name if _DOTTED.match(name) else None
 
 
+def _check_encoding(language, source, root):
+    """Check magic comments and actual directives, ignoring string contents."""
+    if language == "ruby":
+        lines = source.removeprefix("\ufeff").split("\n", 2)
+        line = 1 if lines[0].startswith("#!") else 0
+        if line >= len(lines) or not lines[line].lstrip().startswith("#"):
+            return
+        match = re.search(r"""coding\s*[:=]\s*["']?([\w.-]+)""", lines[line], re.I)
+        if match and match[1].lower() not in {"utf8", "utf-8"}:
+            raise SyntaxError("unsupported source encoding (expected UTF-8)")
+    elif language == "php":
+        # Mixed-case directive names can land in ERROR nodes. Follow the
+        # tokens of actual declare statements, never string/comment contents.
+        in_declare = False
+        tokens = (n for n in walk(root) if not n.child_count and n.type != "comment")
+        for token in tokens:
+            if token.type == "declare":
+                in_declare = True
+            elif token.type in {")", ";"}:
+                in_declare = False
+            elif in_declare and text(token).lower() == "encoding":
+                equals = next(tokens, None)
+                quote = next(tokens, None)
+                if text(equals) != "=" or text(quote) not in {"'", '"'}:
+                    raise SyntaxError("unsupported source encoding (expected UTF-8)")
+                value = []
+                for part in tokens:
+                    if part.type == quote.type:
+                        break
+                    value.append(text(part))
+                if "".join(value).lower() not in {"utf8", "utf-8"}:
+                    raise SyntaxError("unsupported source encoding (expected UTF-8)")
+
+
+def _write_targets(target):
+    """Peel assignment wrappers, following the storage object, never its index."""
+    pending = [target]
+    while pending:
+        node = pending.pop()
+        if node.type in {"left_assignment_list", "destructured_left_assignment",
+                         "list_literal", "rest_assignment", "by_ref"}:
+            children = [c for c in node.children if not c.is_extra]
+            pending.extend(c for i, c in enumerate(children) if c.is_named
+                           and (i + 1 == len(children) or children[i + 1].type != "=>"))
+        elif node.type in {"element_reference", "member_access_expression"}:
+            obj = node.child_by_field_name("object")
+            if obj is not None:
+                pending.append(obj)
+        elif node.type in {"subscript_expression", "parenthesized_expression"}:
+            obj = next((c for c in node.named_children if not c.is_extra), None)
+            if obj is not None:
+                pending.append(obj)
+        else:
+            yield node
+
+
 class ProfileWalker:
     def __init__(self, profile: LanguageProfile, rel_path: str, source: str,
                  meta: bool = False):
@@ -82,6 +138,7 @@ class ProfileWalker:
         gname = grammar_name(profile.language, rel_path, profile.grammar)
         self.tree = parse(gname, source)
         self.root = self.tree.root_node
+        _check_encoding(profile.language, source, self.root)
         self.imports = self._collect_imports()
         pattern = profile.calls.get("pattern")
         self.call_re = re.compile(pattern) if pattern else None
@@ -146,6 +203,8 @@ class ProfileWalker:
             elif "name_field" in rule:
                 nm = pd.child_by_field_name(rule["name_field"])
                 if nm is not None:
+                    if nm.type == "by_ref":
+                        nm = next((c for c in nm.named_children if c.type == "variable_name"), nm)
                     names = [text(nm)]
             elif "name_from" in rule:
                 nf = rule["name_from"]
@@ -257,20 +316,36 @@ class ProfileWalker:
             params = node.child_by_field_name("parameters")
             if params and any(p.type == promoted for p in params.named_children):
                 return "mutates_instance"
-        reads = False
+        reads = class_read = class_write = False
+        class_node = spec.get("class_node")
         for n in self._body_nodes(node, self.boundaries):
-            if n.type in spec.get("assign", ()) :
-                left = n.child_by_field_name("left")
-                if left is not None and text(left).startswith(prefix):
-                    return "mutates_instance"
+            target = None
+            if n.type in spec.get("assign", ()):
+                target = n.child_by_field_name("left")
             elif n.type in spec.get("update", ()):
                 target = _field_or_self(n, spec.get("update_field"))
-                if text(target).startswith(prefix):
-                    return "mutates_instance"
+            elif n.type == class_node:
+                class_read = True
             elif n.type == spec.get("this_node", "this"):
                 if "this_text" not in spec or text(n) == spec["this_text"]:
                     reads = True
-        return "reads_instance" if reads else "pure"
+            if target is not None:
+                if class_node is None:
+                    if text(target).startswith(prefix):
+                        return "mutates_instance"
+                    continue
+                for dest in _write_targets(target):
+                    if dest.type == class_node:
+                        class_write = True
+                    elif dest.type == spec["this_node"] and (
+                        "this_text" not in spec or text(dest) == spec["this_text"]
+                    ):
+                        return "mutates_instance"
+        if class_write:
+            return "mutates_captured"
+        if reads:
+            return "reads_instance"
+        return "reads_captured" if class_read else "pure"
 
     # ---------------------------------------------------------------- calls
 
@@ -286,11 +361,13 @@ class ProfileWalker:
         spec = self.p.calls
         boundaries = set(spec.get("boundaries", []))
         calls: list[str] = []
+        seen: set[str] = set()
         for n in self._body_nodes(node, boundaries):
             if params is not None:
                 marker = self._indirect_call(n, node, params, tables)
                 if marker is not None:
-                    if marker not in calls:
+                    if marker not in seen:
+                        seen.add(marker)
                         calls.append(marker)
                     continue
             variant = spec.get("variants", {}).get(n.type)
@@ -314,11 +391,20 @@ class ProfileWalker:
                 continue
             if self.call_re is not None and not self.call_re.match(raw):
                 continue
+            # Ruby attribute assignment uses the same call node as a read.
+            if self.p.language == "ruby" and (parent := n.parent) is not None:
+                if (parent.type in {"assignment", "operator_assignment"}
+                        and parent.child_by_field_name("left") == n):
+                    if parent.type == "operator_assignment" and raw not in seen:
+                        seen.add(raw)
+                        calls.append(raw)
+                    raw += "="
             t = raw
             for old, new in spec.get("replace", {}).items():
                 t = t.replace(old, new)
             # membership tested on the raw spelling, matching the legacy extractors
-            if raw not in calls:
+            if raw not in seen:
+                seen.add(t)
                 calls.append(t)
         return calls
 
@@ -550,7 +636,15 @@ class ProfileWalker:
             )
 
     def _visit(self, node, scope, classes, anc_declared, in_func) -> None:
-        for child in node.children:
+        # Each iterator retains its sibling scope (including PHP namespace
+        # changes). Only nested callable handlers still need a Python frame.
+        stack = [(iter(node.children), scope, classes)]
+        while stack:
+            siblings, scope, classes = stack[-1]
+            child = next(siblings, None)
+            if child is None:
+                stack.pop()
+                continue
             t = child.type
             container = self.p.containers.get(t)
             spec = self.p.declarations.get(t)
@@ -562,9 +656,9 @@ class ProfileWalker:
                     parts = cname.split(container["separator"]) if cname else []
                     body = child.child_by_field_name("body")
                     if body is None:
-                        scope = classes = parts
+                        stack[-1] = (siblings, parts, parts)
                     else:
-                        self._visit(body, parts, parts, anc_declared, in_func)
+                        stack.append((iter(body.children), parts, parts))
                     continue
                 if container.get("name_strip_generics"):
                     cname = cname.split("<")[0].strip()
@@ -574,11 +668,11 @@ class ProfileWalker:
                 new_scope = scope if (
                     container.get("scope_skip_duplicate") and cname in scope
                 ) else [*scope, cname]
-                self._visit(child, new_scope, new_classes, anc_declared, in_func)
+                stack.append((iter(child.children), new_scope, new_classes))
             elif spec is not None:
                 self._handle(child, spec, scope, classes, anc_declared, in_func)
-            else:
-                self._visit(child, scope, classes, anc_declared, in_func)
+            elif child.child_count:
+                stack.append((iter(child.children), scope, classes))
 
     def _handle(self, node, spec, scope, classes, anc_declared, in_func) -> None:
         if "handler" in spec:

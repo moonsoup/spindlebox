@@ -36,10 +36,14 @@
       "singleton_method",
       "lambda"
     ],
-    "pattern": "^[\\w$]+(?:\\.[\\w$]+)*[!?]?$"
+    "pattern": "^@{0,2}[\\w$]+(?:\\.[\\w$]+)*[!?]?$"
   },
   "params": {
     "nodes": {
+      "forward_parameter": {
+        "bare_text": true,
+        "kind": "variadic"
+      },
       "identifier": {
         "bare_text": true
       },
@@ -98,7 +102,7 @@
       "assignment",
       "operator_assignment"
     ],
-    "member_prefix": "@",
+    "class_node": "class_variable",
     "this_node": "instance_variable"
   },
   "meta": {

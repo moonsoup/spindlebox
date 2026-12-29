@@ -45,7 +45,7 @@ def _place(schema: dict[str, str], key: str, norm_type: str, prefixes: list[str]
 def apply_ctx_normalization(items: list[Item]) -> dict[str, str]:
     """Build ctx adapters for every item (in place); return the ctx_schema union."""
     schema: dict[str, str] = {}
-    for item in sorted(items, key=lambda i: i.ordinal):
+    for item in sorted(items, key=lambda i: (bool(i.resolution_pool), i.ordinal)):
         group_pfx = _sanitize(item.group.replace(".", "_"))
         requires: dict[str, str] = {}
         param_map: dict[str, str] = {}

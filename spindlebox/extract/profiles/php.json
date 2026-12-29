@@ -10,10 +10,11 @@
   },
   "walker": true,
   "types": {
-    "mode": "table", "nullable_prefix": "?",
+    "mode": "table", "case_insensitive": true, "nullable_prefix": "?",
     "unannotated": "any",
     "simple": {
       "int": "i64", "float": "f64", "bool": "bool", "string": "str",
+      "true": "bool", "false": "bool", "null": "unit", "never": "any",
       "void": "unit", "mixed": "any", "callable": "fn", "object": "any",
       "array": "map<any,any>", "iterable": "iter<any>"
     }
@@ -50,6 +51,7 @@
   "calls": {
     "node": "function_call_expression",
     "namespace_separator": "\\",
+    "cover_variants": true,
     "variants": {
       "member_call_expression": {
         "compose": {
@@ -141,11 +143,12 @@
     "promoted_parameter": "property_promotion_parameter",
     "assign": [
       "assignment_expression",
+      "reference_assignment_expression",
       "augmented_assignment_expression"
     ],
     "update": ["update_expression"],
     "update_field": "argument",
-    "member_prefix": "$this->",
+    "class_node": "scoped_property_access_expression",
     "this_node": "variable_name",
     "this_text": "$this"
   },
