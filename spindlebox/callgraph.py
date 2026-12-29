@@ -52,8 +52,10 @@ def build_graph(idx: ScaIndex) -> Graph:
     rank = {k: i for i, k in enumerate(EDGE_KINDS)}
     graph: Graph = {it.address: {} for it in idx.items}
 
+    pools = {it.address: it.resolution_pool for it in idx.items}
+
     def add(a: str, b: str, kind: str) -> None:
-        if b not in graph:
+        if b not in graph or pools[a] != pools[b]:
             return
         old = graph[a].get(b)
         if old is None or rank[kind] < rank[old]:

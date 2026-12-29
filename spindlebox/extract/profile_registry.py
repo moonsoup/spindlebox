@@ -49,6 +49,15 @@ from pathlib import Path
 
 from spindlebox import depmap, typenorm
 
+# These profiles have optional grammars and separate name resolution domains.
+ISOLATED_LANGUAGES = frozenset({"ruby", "php"})
+
+
+def resolution_pool(language: str) -> str:
+    """Original languages share a pool. Each optional language has its own."""
+    return language if language in ISOLATED_LANGUAGES else ""
+
+
 PROFILE_DIR = Path(__file__).parent / "profiles"
 
 
@@ -113,6 +122,16 @@ def all_profiles() -> dict[str, LanguageProfile]:
 
 def profile_for(language: str) -> LanguageProfile | None:
     return all_profiles().get(language)
+
+
+def grammar_name(language: str, path: str, spec: dict | None = None) -> str:
+    """Use the same suffix overrides for indexing and syntax evidence."""
+    if spec is None:
+        spec = grammar_for(language) or {}
+    for suffix, alternate in spec.get("by_suffix", {}).items():
+        if path.endswith(suffix):
+            return alternate
+    return spec.get("name", language)
 
 
 def grammar_for(name: str) -> dict | None:

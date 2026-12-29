@@ -353,9 +353,13 @@ def _table(s: str, table: dict) -> str:
             s = s[len(prefix):].strip()
     if not s:
         return table.get("unannotated", "any")
+    nullable = table.get("nullable_prefix")
+    if nullable and s.startswith(nullable):
+        return f"option<{_table(s[len(nullable):], table)}>"
     simple = table.get("simple", {})
-    if s in simple:
-        return simple[s]
+    key = s.lower() if table.get("case_insensitive") else s
+    if key in simple:
+        return simple[key]
     suffix = table.get("array_suffix")
     if suffix and s.endswith(suffix):
         return f"list<{_table(s[: -len(suffix)], table)}>"

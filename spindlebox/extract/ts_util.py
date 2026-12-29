@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from tree_sitter import Language, Node, Parser
 
+from spindlebox.extract.base import MissingGrammar
+
 _LANGS: dict[str, Language] = {}
 
 
@@ -32,11 +34,17 @@ def get_language(name: str) -> Language:
         # declarative language profiles carry their own grammar spec
         import importlib
 
-        from spindlebox.extract.profile_registry import grammar_for
+        from spindlebox.extract.profile_registry import ISOLATED_LANGUAGES, grammar_for
         spec = grammar_for(name)
         if spec is None:
             raise ValueError(f"no tree-sitter grammar for '{name}'")
-        mod = importlib.import_module(spec["module"])
+        module = spec["module"]
+        try:
+            mod = importlib.import_module(module)
+        except ModuleNotFoundError as e:
+            if name not in ISOLATED_LANGUAGES or e.name != module:  # a broken dependency inside an installed grammar
+                raise
+            raise MissingGrammar(f"install {module.replace('_', '-')}", name=module) from e
         lang = Language(getattr(mod, spec["attr"])())
     _LANGS[name] = lang
     return lang
@@ -54,16 +62,17 @@ def text(node: Node | None) -> str:
 
 def walk(node: Node):
     yield node
-    for child in node.children:
-        yield from walk(child)
+    yield from walk_own(node, set())
 
 
 def walk_own(node: Node, boundary_types: set[str]):
     """Walk a subtree without descending into nested scopes (boundary node types)."""
-    for child in node.children:
+    pending = list(reversed(node.children))
+    while pending:
+        child = pending.pop()
         yield child
         if child.type not in boundary_types:
-            yield from walk_own(child, boundary_types)
+            pending.extend(reversed(child.children))
 
 
 def first_line(comment: str) -> str:

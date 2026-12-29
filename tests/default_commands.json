@@ -1,0 +1,59 @@
+{
+  "index --no-register": [
+    0,
+    "indexed sample: 1 items, 1 signature classes, 2 ctx keys, languages: python\n",
+    "",
+    "{\n \"spi_version\": \"1.0\",\n \"project\": {\n  \"name\": \"sample\",\n  \"root\": \"<root>\",\n  \"generated_at\": \"2020-01-01T00:00:00\",\n  \"spindlebox_version\": \"1.7.0\",\n  \"markers\": [\n   \"builtin_calls\",\n   \"stdlib_calls\",\n   \"entry_points\",\n   \"decorators\",\n   \"parent\",\n   \"takes_fn\",\n   \"returns_fn\",\n   \"param_calls\",\n   \"table_calls\",\n   \"fn_tables\",\n   \"types\"\n  ],\n  \"constructs\": {\n   \"python\": [\n    \"decorators\",\n    \"parent\",\n    \"takes_fn\",\n    \"returns_fn\",\n    \"param_calls\",\n    \"table_calls\"\n   ]\n  }\n },\n \"type_vocabulary\": \"core-1\",\n \"items\": [\n  {\n   \"ordinal\": 0,\n   \"address\": \"q.a\",\n   \"name\": \"a\",\n   \"kind\": \"function\",\n   \"language\": \"python\",\n   \"file\": \"q.py\",\n   \"span\": [\n    1,\n    1\n   ],\n   \"group\": \"q\",\n   \"signature\": {\n    \"params\": [\n     {\n      \"name\": \"x\",\n      \"raw_type\": \"int\",\n      \"norm_type\": \"i64\",\n      \"default\": null,\n      \"kind\": \"positional\"\n     }\n    ],\n    \"returns\": {\n     \"raw_type\": \"int\",\n     \"norm_type\": \"i64\"\n    },\n    \"is_async\": false\n   },\n   \"sig_class\": \"sig:i64->i64\",\n   \"state_capture\": \"pure\",\n   \"rust_fn_trait\": \"fn\",\n   \"ctx_adapter\": {\n    \"requires\": {\n     \"x\": \"i64\"\n    },\n    \"provides\": {\n     \"a_result\": \"i64\"\n    },\n    \"param_map\": {\n     \"x\": \"ctx.x\"\n    },\n    \"return_key\": \"a_result\"\n   },\n   \"deps\": {\n    \"calls\": [],\n    \"imports\": [],\n    \"external_packages\": [],\n    \"env_vars\": [],\n    \"ctx_keys_required\": [\n     \"x\"\n    ]\n   },\n   \"doc\": null,\n   \"hash\": \"sha256:c8283df6a91b8925\"\n  }\n ],\n \"groups\": [\n  {\n   \"name\": \"q\",\n   \"kind\": \"module\",\n   \"path\": \"q\",\n   \"member_ordinals\": [\n    0\n   ],\n   \"op_arrays\": {\n    \"sig:i64->i64\": [\n     0\n    ]\n   },\n   \"children\": []\n  }\n ],\n \"signature_classes\": {\n  \"sig:i64->i64\": {\n   \"params\": [\n    \"i64\"\n   ],\n   \"returns\": \"i64\",\n   \"members\": [\n    0\n   ]\n  }\n },\n \"pipelines\": [],\n \"ctx_schema\": {\n  \"x\": \"i64\",\n  \"a_result\": \"i64\"\n },\n \"retired_ordinals\": [],\n \"parse_errors\": [],\n \"files\": {\n  \"q.py\": {\n   \"hash\": \"sha256:49af8ad02c0cfe8c\",\n   \"mtime\": 1000000000.0,\n   \"size\": 31\n  }\n }\n}\n"
+  ],
+  "index --strict --no-register": [
+    0,
+    "indexed sample: 1 items, 1 signature classes, 2 ctx keys, languages: python\n",
+    "",
+    "{\n \"spi_version\": \"1.0\",\n \"project\": {\n  \"name\": \"sample\",\n  \"root\": \"<root>\",\n  \"generated_at\": \"2020-01-01T00:00:00\",\n  \"spindlebox_version\": \"1.7.0\",\n  \"markers\": [\n   \"builtin_calls\",\n   \"stdlib_calls\",\n   \"entry_points\",\n   \"decorators\",\n   \"parent\",\n   \"takes_fn\",\n   \"returns_fn\",\n   \"param_calls\",\n   \"table_calls\",\n   \"fn_tables\",\n   \"types\"\n  ],\n  \"constructs\": {\n   \"python\": [\n    \"decorators\",\n    \"parent\",\n    \"takes_fn\",\n    \"returns_fn\",\n    \"param_calls\",\n    \"table_calls\"\n   ]\n  }\n },\n \"type_vocabulary\": \"core-1\",\n \"items\": [\n  {\n   \"ordinal\": 0,\n   \"address\": \"q.a\",\n   \"name\": \"a\",\n   \"kind\": \"function\",\n   \"language\": \"python\",\n   \"file\": \"q.py\",\n   \"span\": [\n    1,\n    1\n   ],\n   \"group\": \"q\",\n   \"signature\": {\n    \"params\": [\n     {\n      \"name\": \"x\",\n      \"raw_type\": \"int\",\n      \"norm_type\": \"i64\",\n      \"default\": null,\n      \"kind\": \"positional\"\n     }\n    ],\n    \"returns\": {\n     \"raw_type\": \"int\",\n     \"norm_type\": \"i64\"\n    },\n    \"is_async\": false\n   },\n   \"sig_class\": \"sig:i64->i64\",\n   \"state_capture\": \"pure\",\n   \"rust_fn_trait\": \"fn\",\n   \"ctx_adapter\": {\n    \"requires\": {\n     \"x\": \"i64\"\n    },\n    \"provides\": {\n     \"a_result\": \"i64\"\n    },\n    \"param_map\": {\n     \"x\": \"ctx.x\"\n    },\n    \"return_key\": \"a_result\"\n   },\n   \"deps\": {\n    \"calls\": [],\n    \"imports\": [],\n    \"external_packages\": [],\n    \"env_vars\": [],\n    \"ctx_keys_required\": [\n     \"x\"\n    ]\n   },\n   \"doc\": null,\n   \"hash\": \"sha256:c8283df6a91b8925\"\n  }\n ],\n \"groups\": [\n  {\n   \"name\": \"q\",\n   \"kind\": \"module\",\n   \"path\": \"q\",\n   \"member_ordinals\": [\n    0\n   ],\n   \"op_arrays\": {\n    \"sig:i64->i64\": [\n     0\n    ]\n   },\n   \"children\": []\n  }\n ],\n \"signature_classes\": {\n  \"sig:i64->i64\": {\n   \"params\": [\n    \"i64\"\n   ],\n   \"returns\": \"i64\",\n   \"members\": [\n    0\n   ]\n  }\n },\n \"pipelines\": [],\n \"ctx_schema\": {\n  \"x\": \"i64\",\n  \"a_result\": \"i64\"\n },\n \"retired_ordinals\": [],\n \"parse_errors\": [],\n \"files\": {\n  \"q.py\": {\n   \"hash\": \"sha256:49af8ad02c0cfe8c\",\n   \"mtime\": 1000000000.0,\n   \"size\": 31\n  }\n }\n}\n"
+  ],
+  "stale": [
+    0,
+    "<root>: up to date (1 files verified); new files not checked — re-run with --check-new\n",
+    ""
+  ],
+  "stale --check-new": [
+    0,
+    "<root>: up to date (1 files verified)\n",
+    ""
+  ],
+  "show q.a": [
+    0,
+    "    0  q.a  sig:i64->i64  [python/function/pure→fn]\n",
+    ""
+  ],
+  "show q --span": [
+    0,
+    "q.py\t1\t1\tq.a\n",
+    ""
+  ],
+  "search a": [
+    0,
+    "sample:0  q.a  sig:i64->i64  [python/function/pure→fn]\n",
+    ""
+  ],
+  "search u --json": [
+    0,
+    "no matches\n",
+    ""
+  ],
+  "deps q.a": [
+    0,
+    "    0  q.a  sig:i64->i64  [python/function/pure→fn]\n  imports: -\n  external packages: -\n  env vars: -\n  calls: -\n  ctx requires: {\"x\": \"i64\"}\n  ctx provides: {\"a_result\": \"i64\"}\n",
+    ""
+  ],
+  "deps q.a --reverse": [
+    0,
+    "callers of q.a:\n  (none in index)\n",
+    ""
+  ],
+  "report profile-coverage --ctx {\"fixture_root\":\".\"}": [
+    0,
+    "# Profile coverage — declared node types vs fixture corpus\n\n| language | fixture_files | declared | exercised | missing |\n|---|---|---|---|---|\n| bash | 0 | 2 | 0 | command, function_definition |\n| c | 0 | 8 | 0 | assignment_expression, call_expression, declaration, function_definition, parameter_declaration, preproc_include, update_expression, variadic_parameter |\n| go | 0 | 13 | 0 | assignment_statement, call_expression, dec_statement, func_literal, function_declaration, import_spec, inc_statement, method_declaration, parameter_declaration, range_clause, short_var_declaration, var_spec, variadic_parameter_declaration |\n| java | 0 | 17 | 0 | annotation_type_declaration, assignment_expression, class_declaration, constructor_declaration, enhanced_for_statement, enum_declaration, formal_parameter, import_declaration, inferred_parameters, interface_declaration, lambda_expression, local_variable_declaration, method_declaration, method_invocation, record_declaration, spread_parameter, update_expression |\n| javascript | 0 | 13 | 0 | arrow_function, assignment_expression, augmented_assignment_expression, call_expression, class, class_declaration, function_declaration, function_expression, generator_function, generator_function_declaration, method_definition, update_expression, variable_declarator |\n| rust | 0 | 12 | 0 | assignment_expression, call_expression, closure_expression, compound_assignment_expr, function_item, identifier, impl_item, let_declaration, mod_item, parameter, self_parameter, use_declaration |\n| typescript | 0 | 13 | 0 | arrow_function, assignment_expression, augmented_assignment_expression, call_expression, class, class_declaration, function_declaration, function_expression, generator_function, generator_function_declaration, method_definition, update_expression, variable_declarator |\n",
+    ""
+  ]
+}

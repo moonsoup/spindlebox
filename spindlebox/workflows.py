@@ -14,6 +14,8 @@ candidate feeds straight into the existing pipeline machinery.
 
 from __future__ import annotations
 
+from collections import Counter
+
 from spindlebox.fn_tables import fan_out_strengths
 from spindlebox.schema import FnTable, Item, ScaIndex
 
@@ -59,6 +61,8 @@ def _call_strength(a: Item, b: Item, name_counts: dict[str, int],
     asserting a target the index cannot identify. ``fan_out`` (see
     ``fn_tables.fan_out_strengths``) adds a call through a table the same way.
     """
+    if getattr(a, "resolution_pool", "") != getattr(b, "resolution_pool", ""):
+        return 0.0
     if b.address in a.deps.calls:
         return 1.0
     for call in a.deps.calls:
@@ -71,7 +75,7 @@ def _call_strength(a: Item, b: Item, name_counts: dict[str, int],
 
 def _edge_confidence(a: Item, b: Item, name_counts: dict[str, int] | None = None,
                      fan_out: dict[tuple[str, str], tuple[float, str]] | None = None) -> float:
-    if a.address == b.address:
+    if a.address == b.address or a.resolution_pool != b.resolution_pool:
         return 0.0
     calls = _call_strength(a, b, name_counts or {}, fan_out)
     req = set(b.ctx_adapter.requires)
@@ -90,16 +94,21 @@ def _self_confidence(a: Item, name_counts: dict[str, int],
     return round(W_CALL * calls + W_GROUP, 4)
 
 
+def _name_counts(items: list[Item]) -> dict[str, Counter]:
+    counts: dict[str, Counter] = {}
+    for item in items:
+        counts.setdefault(item.resolution_pool, Counter())[item.name] += 1
+    return counts
+
+
 def _build_edges(items: list[Item], min_confidence: float,
                  fn_tables: list[FnTable] | None = None) -> dict[str, list[tuple[str, float]]]:
-    name_counts: dict[str, int] = {}
-    for item in items:
-        name_counts[item.name] = name_counts.get(item.name, 0) + 1
+    name_counts = _name_counts(items)
     fan_out = fan_out_strengths(items, fn_tables) if fn_tables else None
     edges: dict[str, list[tuple[str, float]]] = {}
     for a in items:
         for b in items:
-            conf = _edge_confidence(a, b, name_counts, fan_out)
+            conf = _edge_confidence(a, b, name_counts[a.resolution_pool], fan_out)
             if conf >= min_confidence and conf > 0:
                 edges.setdefault(a.address, []).append((b.address, conf))
     return edges
@@ -115,12 +124,10 @@ DEFAULT_MIN_CONFIDENCE = 0.5
 def _self_loops(items: list[Item], min_confidence: float,
                 fn_tables: list[FnTable] | None = None) -> set[str]:
     """Addresses whose call to themselves would clear the threshold."""
-    name_counts: dict[str, int] = {}
-    for item in items:
-        name_counts[item.name] = name_counts.get(item.name, 0) + 1
+    name_counts = _name_counts(items)
     fan_out = fan_out_strengths(items, fn_tables) if fn_tables else None
     return {a.address for a in items
-            if (conf := _self_confidence(a, name_counts, fan_out)) > 0 and conf >= min_confidence}
+            if (conf := _self_confidence(a, name_counts[a.resolution_pool], fan_out)) > 0 and conf >= min_confidence}
 
 
 def mine_workflows(idx: ScaIndex, min_confidence: float = DEFAULT_MIN_CONFIDENCE,

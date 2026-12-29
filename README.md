@@ -3,15 +3,15 @@
 **Live status:** [moonsoup.github.io/spindlebox](https://moonsoup.github.io/spindlebox/) ·
 MIT licensed · [sponsor](https://github.com/sponsors/moonsoup)
 
-**The SPIndleframe indexer.** SPIndlebox empirically decomposes any codebase — Python,
-JavaScript/TypeScript, Go, Rust, Bash, Java — into an **SPI (Serialized Process Index)**: a
-nested, addressable, data-driven index of every statically discoverable function, so that:
+**The SPIndleframe indexer.** SPIndlebox indexes source code — Python,
+JavaScript/TypeScript, Go, Rust, Bash, Java, C, and optionally Ruby and PHP — into an **SPI (Serialized Process Index)**: a
+nested, addressable, data-driven index of recognized functions, so that:
 
 1. **Duplicate work surfaces before it happens** — `spindlebox search <concept> --all-projects`
    answers "do I already have this?" across every indexed repo (anti-bloat).
-2. **Migration scaffolding to Rust (or any language) is mechanical** — the SPI carries normalized
+2. **Migration scaffolding to Rust** — the SPI carries normalized
    signatures, state-capture classification (Fn/FnMut/FnOnce), and a context-normalized
-   calling convention; `spindlebox generate --lang rust` emits a compilable skeleton crate.
+   calling convention; `spindlebox generate --lang rust` emits a skeleton crate.
 
 ## The naming structure
 
@@ -23,8 +23,12 @@ nested, addressable, data-driven index of every statically discoverable function
 
 ## The SPIndleframe model
 
-- **Itemized functions**: every function/method/closure/lambda is an item with a sticky
+- **Itemized functions**: each recognized function, method, closure or lambda becomes an item with a sticky
   ordinal and a hierarchical dotted address (`src.utils.io.Reader.read_lines`).
+  Reindexing preserves ordinals by address within the same call-resolution
+  pool. Ruby and PHP each have their own pool. The original languages share one.
+  Their item and group addresses take priority. If both `app.py` and `app.php`
+  define `run`, Python keeps `app.run` and PHP gets `app.run~2`.
 - **Arrays as operation groups, one element type per array**: within each group, members
   are partitioned by signature class (`op_arrays`) — enforced by `spindlebox validate`.
 - **Named groups resembling class members**: packages/modules/classes form the group tree.
@@ -65,6 +69,16 @@ spindlebox report                       # list reports; see docs/REPORTING.md
 spindlebox report typing-health --format csv
 ```
 
+Ruby and PHP are off by default. Run `spindlebox index . --langs default,ruby,php`
+to add both, or use `--langs ruby` for Ruby alone. In Python, use
+`build_index(root, langs=["default", "ruby", "php"])`. When you include either
+language, the index saves the selection for later builds (including
+`--with-source`) and `stale --check-new`. Pass `old_index` to reuse it in Python.
+
+Use `--langs default` to turn both off. All languages draw from one ordinal
+sequence. Removed items retire their numbers. Later additions, including
+re-enabled items, get new numbers above all previous ones.
+
 **Full guide** — every command with options and use-case examples:
 [docs/guide/](docs/guide/index.md).
 
@@ -83,19 +97,33 @@ exit codes is in [the housekeeping guide](docs/guide/housekeeping.md).
 
 ## Adding a language
 
-Both directions are declarative JSON profiles — no extractor or backend module,
-no AI required. Any indexed language regenerates into any output language
-(Go in, Java out is one command); Java exists end-to-end as pure data. The
-anatomy walkthrough and copy-paste checklists are in
-[the language guide](docs/guide/languages.md).
+Input profiles describe extraction rules. Output profiles describe skeleton
+generation. Some languages also need custom code. See the
+[language guide](docs/guide/languages.md) for the two workflows.
 
 ## Notes & limits
 
+- Use UTF-8 for Ruby (`.rb`) and PHP (`.php` with an opening tag).
+  The index reports skipped files for missing Ruby or PHP parsers, invalid
+  UTF-8, non-UTF-8 Ruby headers or PHP `declare(encoding=...)` directives,
+  and group paths over 200 levels.
+  For Ruby, we check the first line for a comment, or the second line
+  after a shebang. We match the first case-insensitive `coding` followed by
+  `:` or `=` and an encoding name, allowing whitespace around the separator
+  and a quote before the name.
+  This includes `encoding` and `fileencoding`. Only `UTF-8` and `UTF8` are
+  accepted, in any case.
+  Neither language has a runtime adapter or output backend.
+  Ordinary Ruby blocks contribute to their enclosing callable. Visibility is not recorded.
+  PHP namespace names qualify addresses, but call resolution does not interpret
+  imports or trait composition. See [syntax evidence and coverage](docs/structure.md)
+  for examples and limits.
+- Iterative syntax walks can now index deeply nested expressions in existing
+  languages that previously hit Python’s recursion limit.
 - Bash functions are inherently one signature class (`argv → stdout/exit code`) — correct
   per the model, just degenerate.
 - Untyped dynamic code normalizes to `any`, which weakens dedup value; `--strict` surfaces it.
-- Grammar wheels are pinned (official tree-sitter org packages only); node-type queries are
-  isolated per language module so grammar bumps are localized.
+- Grammar wheels are pinned. Grammar changes can affect extraction profiles and syntax evidence.
 - Related work: Google's [Ramble](https://github.com/GoogleCloudPlatform/ramble) (SC-W '23)
   applies the same data-driven, composable-collections philosophy to HPC experiments;
   SPIndleframe applies it to function-level code structure.

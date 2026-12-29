@@ -12,6 +12,7 @@ from spindlebox.ctxnorm import apply_ctx_normalization
 from spindlebox.depmap import external_packages, find_env_vars, resolve_calls
 from spindlebox.extract.base import (
     STATE_TO_TRAIT,
+    MissingGrammar,
     RawDecl,
     RawFnTable,
     RawType,
@@ -19,10 +20,12 @@ from spindlebox.extract.base import (
     normalize_langs,
 )
 from spindlebox.extract.profile_registry import (
+    ISOLATED_LANGUAGES,
     builtins_for,
     declared_constructs,
     entry_point_reason,
     entry_points_for,
+    resolution_pool,
     stdlib_calls_for,
 )
 from spindlebox.schema import (
@@ -135,8 +138,13 @@ def build_index(
     """
     root = Path(root).resolve()
     project_name = project_name or root.name
+    if langs is None and old_index:
+        langs = old_index.langs
     lang_list = normalize_langs(langs)
 
+    optional = ISOLATED_LANGUAGES.intersection(lang_list)
+    reserved_groups: set[str] = set()
+    file_groups: dict[str, dict[str, Group]] = {}
     decls: list[RawDecl] = []
     errors: list[str] = []
     # every file we actually read, so staleness can be checked later (#15).
@@ -147,7 +155,14 @@ def build_index(
     raw_types: list[RawType] = []
     for rel, lang in discover_files(root, lang_list):
         try:
-            source = (root / rel).read_text(errors="replace")
+            if lang in ISOLATED_LANGUAGES:
+                source = (root / rel).read_text(encoding="utf-8")
+            else:
+                source = (root / rel).read_text(errors="replace")
+        except UnicodeDecodeError:
+            read_files.append(rel)
+            errors.append(f"{rel}: expected UTF-8 source")
+            continue
         except OSError as e:
             errors.append(f"{rel}: unreadable ({e})")
             continue
@@ -156,9 +171,27 @@ def build_index(
             file_decls = _extract_file(lang, rel, source)
             found = _extract_fn_tables(lang, rel, source, file_decls)
             file_types = _extract_types(lang, rel, source)
+            file_groups[rel] = _file_groups(rel, lang, file_decls)
+        except RecursionError:
+            if lang not in ISOLATED_LANGUAGES:
+                raise
+            errors.append(f"{rel}: nesting too deep")
+            continue
+        except MissingGrammar as e:
+            errors.append(f"{rel} ({e})")
+            continue
         except SyntaxError as e:
             errors.append(f"{rel}: parse failed ({e})")
             continue
+        except Exception as e:
+            # Keep unexpected failures of an optional parser or group builder
+            # local to this file. Preserve legacy exception behavior.
+            if lang not in ISOLATED_LANGUAGES:
+                raise
+            errors.append(f"{rel}: extraction failed ({type(e).__name__}: {e})")
+            continue
+        if optional and lang not in ISOLATED_LANGUAGES:
+            reserved_groups.update(file_groups[rel])
         decls.extend(file_decls)
         raw_types.extend(file_types)
         for k, v in found.items():
@@ -172,29 +205,35 @@ def build_index(
         except OSError:
             entry_tables = []
         raw_fn["tables"].extend(entry_tables)
-    decls.sort(key=lambda d: (d.file, d.start_line, d.name))
+    decls.sort(key=lambda d: (d.language in ISOLATED_LANGUAGES, d.file, d.start_line, d.name))
 
     # local top-level roots (for external-package classification)
-    local_roots: set[str] = set()
+    local_roots: dict[str, set[str]] = {}
     for d in decls:
         parts = module_parts(d.file)
         if parts:
-            local_roots.add(parts[0])
+            local_roots.setdefault(resolution_pool(d.language), set()).add(parts[0])
 
     items: list[Item] = []
     raw_calls: dict[str, list[str]] = {}
     used_addresses: set[str] = set()
+    next_suffix: dict[str, int] = {}
     address_of: dict[int, str] = {}      # id(RawDecl) -> address, for parent/table
     for d in decls:
-        address = make_address(d.file, d.scope_chain, d.name, d.start_line)
+        operator = d.language == "ruby" and d.name in {"<", "<=", "<<", "<=>"}
+        address = make_address(d.file, d.scope_chain, d.name, d.start_line, literal_name=operator)
+        if reserved_groups and d.language in ISOLATED_LANGUAGES:
+            used_addresses.update(reserved_groups)
+            reserved_groups.clear()
         if address in used_addresses:
             # multiple anonymous items can share a line (e.g. two lambdas on one
             # line); append an incrementing counter so addresses stay unique —
             # appending the (identical) line number did not disambiguate and
             # produced duplicate ordinals (pydantic T3, #8)
-            n = 2
+            n = next_suffix.get(address, 2)
             while f"{address}~{n}" in used_addresses:
                 n += 1
+            next_suffix[address] = n + 1
             address = f"{address}~{n}"
         used_addresses.add(address)
         address_of[id(d)] = address
@@ -218,7 +257,7 @@ def build_index(
         item = Item(
             ordinal=-1,
             address=address,
-            name=d.name if not d.name.startswith("<") else address.rsplit(".", 1)[-1],
+            name=d.name if operator or not d.name.startswith("<") else address.rsplit(".", 1)[-1],
             kind=d.kind,
             language=d.language,
             file=d.file,
@@ -231,7 +270,9 @@ def build_index(
             ctx_adapter=CtxAdapter(requires={}, provides={}, param_map={}, return_key=None),
             deps=Deps(
                 imports=sorted(set(d.imports)),
-                external_packages=external_packages(d.imports, d.language, local_roots),
+                external_packages=external_packages(
+                    d.imports, d.language, local_roots.get(resolution_pool(d.language), set())
+                ),
                 env_vars=find_env_vars(d.body_text, d.language),
             ),
             doc=d.doc,
@@ -257,19 +298,27 @@ def build_index(
             _table_address(c, d, item, address_of) if c.startswith("table:") else c
             for c in raw_calls[item.address]]
 
-    old_map = {i.address: i.ordinal for i in old_index.items} if old_index else {}
+    old_map = {}
     old_retired = list(old_index.retired_ordinals) if old_index else []
+    if old_index:
+        domains = {i.address: i.resolution_pool for i in items}
+        for previous in old_index.items:
+            if domains.get(previous.address) == previous.resolution_pool:
+                old_map[previous.address] = previous.ordinal
+            else:
+                old_retired.append(previous.ordinal)
     retired = assign_ordinals(items, old_map, old_retired)
 
     # intra-index call resolution
-    addresses_by_name: dict[str, list[str]] = {}
+    pools: dict[str, dict[str, list[str]]] = {}
     for item in items:
+        addresses_by_name = pools.setdefault(item.resolution_pool, {})
         addresses_by_name.setdefault(item.name, []).append(item.address)
     for item in items:
         raw = raw_calls[item.address]
         item.deps.calls = resolve_calls(
             [c for c in raw if not c.startswith(_INDIRECT_CALLS)], item.group,
-            addresses_by_name, builtins=builtins_for(item.language),
+            pools[item.resolution_pool], builtins=builtins_for(item.language),
         ) + list(dict.fromkeys(c for c in raw if c.startswith(_INDIRECT_CALLS)))
         stdlib = stdlib_calls_for(item.language)
         item.deps.stdlib_calls = sorted({
@@ -278,14 +327,17 @@ def build_index(
 
     ctx_schema = apply_ctx_normalization(items)
     signature_classes = build_signature_classes(items)
-    groups = _build_groups(items)
+    groups = _build_groups(items, file_groups, mixed=bool(optional))
 
-    fn_tables = _resolve_fn_tables(raw_fn, items, address_of)
+    # Neither isolated profile emits callback tables.
+    table_items = [i for i in items if i.language not in ISOLATED_LANGUAGES]
+    fn_tables = _resolve_fn_tables(raw_fn, table_items, address_of)
     if any(t.file not in read_files for t in fn_tables):
         # a table's span must be staleness-checkable like an item's
         read_files += sorted({t.file for t in fn_tables} - set(read_files))
     index = ScaIndex(
         project_name=project_name,
+        langs=lang_list if optional else [],
         root=str(root),
         generated_at=datetime.now().isoformat(timespec="seconds"),
         spindlebox_version=spindlebox.__version__,
@@ -476,40 +528,52 @@ def _resolve_fn_tables(raw: dict, items: list[Item], address_of: dict[int, str])
     return out
 
 
-def _build_groups(items: list[Item]) -> list[Group]:
+def _file_groups(rel: str, lang: str, decls: list[RawDecl]) -> dict[str, Group]:
+    """Construct the file's groups before committing any of its declarations."""
+    module = module_parts(rel)
+    groups = {}
+    for decl in decls:
+        path = ".".join(module + decl.class_chain)
+        if not path or path in groups:
+            continue
+        parts = path.split(".")
+        if lang in ISOLATED_LANGUAGES and len(parts) > 200:
+            raise RecursionError
+        for depth in range(1, len(parts) + 1):
+            prefix = ".".join(parts[:depth])
+            if prefix not in groups:
+                kind = "package" if depth < len(module) else "module" if depth == len(module) else "class"
+                groups[prefix] = Group(name=parts[depth - 1], kind=kind, path=prefix,
+                                       member_ordinals=[], op_arrays={}, children=[])
+    return groups
+
+
+def _build_groups(items: list[Item], file_groups: dict[str, dict[str, Group]], *, mixed: bool) -> list[Group]:
     groups_by_path: dict[str, Group] = {}
     roots: list[Group] = []
-
-    def ensure(path: str, kind: str) -> Group:
-        if path in groups_by_path:
-            return groups_by_path[path]
-        g = Group(
-            name=path.rsplit(".", 1)[-1], kind=kind, path=path,
-            member_ordinals=[], op_arrays={}, children=[],
-        )
-        groups_by_path[path] = g
-        if "." in path:
-            parent = ensure(path.rsplit(".", 1)[0], "package")
-            parent.children.append(g)
-        else:
-            roots.append(g)
-        return g
-
+    # Opted-in projects prefer an original-language group, then the
+    # broadest kind. Default projects retain their historical first match.
+    priority = {"package": 0, "module": 1, "class": 2}
+    ranks = {}
     for item in sorted(items, key=lambda i: i.ordinal):
-        module = module_parts(item.file)
-        for depth in range(1, len(module)):
-            ensure(".".join(module[:depth]), "package")
-        module_path = ".".join(module)
-        if module_path:
-            ensure(module_path, "module")
-        class_path = module_path
-        n_classes = len(item.group.split(".")) - len(module) if item.group else 0
-        class_chain = item.group.split(".")[len(module):] if n_classes > 0 else []
-        for cls in class_chain:
-            class_path = f"{class_path}.{cls}" if class_path else cls
-            ensure(class_path, "class")
-        if item.group:
-            ensure(item.group, "module").member_ordinals.append(item.ordinal)
+        if not item.group:
+            continue
+        parts = item.group.split(".")
+        parent = None
+        for depth in range(1, len(parts) + 1):
+            path = ".".join(parts[:depth])
+            candidate = file_groups[item.file][path]
+            group = groups_by_path.get(path)
+            if group is None:
+                group = groups_by_path[path] = candidate
+                (parent.children if parent else roots).append(group)
+            if mixed:
+                rank = (bool(item.resolution_pool), priority[candidate.kind])
+                if path not in ranks or rank < ranks[path]:
+                    ranks[path] = rank
+                    group.kind = candidate.kind
+            parent = group
+        parent.member_ordinals.append(item.ordinal)
 
     items_by_ordinal = {i.ordinal: i for i in items}
     for g in groups_by_path.values():
