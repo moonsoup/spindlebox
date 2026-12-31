@@ -61,6 +61,55 @@ def test_search_local_and_all(proj, capsys):
     assert "miniproj_py" in out and "util.io.read_lines" in out
 
 
+@pytest.fixture()
+def login_proj(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPINDLEBOX_HOME", str(tmp_path / "fhome"))
+    root = tmp_path / "remote"
+    (root / "tests").mkdir(parents=True)
+    (root / "boot.py").write_text(
+        'def start_login(container):\n    """Bring a remote container to the point where a person has a link."""\n\n\n'
+        'def stopContainer(name):\n    """Halt it."""\n\n\n'
+        'def design(container):\n    """Draw it."""\n')
+    (root / "tests" / "test_boot.py").write_text(
+        'def test_remote_login_container():\n    """A remote container login gives a link."""\n')
+    main(["index", str(root)])
+    return root
+
+
+def search(capsys, *args):
+    capsys.readouterr()
+    assert main(["search", "--project", "remote", *args]) == 0
+    return capsys.readouterr().out
+
+
+def test_search_finds_code_from_a_plain_sentence(login_proj, capsys):
+    # The sentence is nowhere in the code. Before this, it reported "no matches" and a duplicate got built.
+    out = search(capsys, "--no-tests", "sign in to a remote container and get the login link").splitlines()
+    assert out[0].startswith("remote:") and "boot.start_login" in out[0] and out[0].endswith("(4 of 5 words)")
+    assert len(out) == 1  # one shared word ("container") is not a match, and "sign" is not found in "design"
+
+
+def test_search_by_words_ranks_product_code_before_tests_and_says_how_much_matched(login_proj, capsys):
+    rows = json.loads(search(capsys, "--json", "login remote container kubernetes"))
+    assert [r["address"].rsplit(".", 1)[-1] for r in rows] == ["start_login", "test_remote_login_container"]
+    assert {(r["words_matched"], r["words_asked"]) for r in rows} == {(3, 4)}
+
+
+def test_search_by_words_splits_camel_case(login_proj, capsys):
+    assert "boot.stopContainer" in search(capsys, "container that will stop")
+
+
+def test_an_exact_match_is_reported_as_before(login_proj, capsys):
+    rows = json.loads(search(capsys, "--json", "start_login"))
+    assert [r["address"].rsplit(".", 1)[-1] for r in rows] == ["start_login"]
+    assert "words_matched" not in rows[0]
+
+
+def test_search_with_nothing_in_common_still_says_no_matches(login_proj, capsys):
+    assert search(capsys, "quarterly invoice totals") == "no matches\n"
+    assert search(capsys, "zzzz") == "no matches\n"
+
+
 def test_deps(proj, capsys):
     main(["index", str(proj)])
     capsys.readouterr()
