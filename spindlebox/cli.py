@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -225,6 +226,69 @@ def cmd_show(args) -> int:
     return 1 if stale_fail else 0
 
 
+def _search_pool(args, targets):
+    """Every (project, item) the search options leave in."""
+    for pname, idx in targets:
+        for item in idx.items:
+            if getattr(args, "no_tests", False) and registry.is_test_address(item.address):
+                continue
+            if args.sig_class and item.sig_class != args.sig_class:
+                continue
+            if args.lang and item.language != args.lang:
+                continue
+            yield pname, item
+
+
+# Words that say nothing about what a function does.
+_FILLER = frozenset("a an and at by for from get how in into is it my of on or our that the this to we what with".split())
+
+
+def _split_words(text: str) -> str:
+    """'util.startLogin' -> ' util start login', so ' login' finds a word only by its start."""
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", text).lower()
+    return " " + " ".join(re.findall(r"[^\W_]+", spaced))
+
+
+def _word_matches(query: str, pool) -> tuple[list[str], list[tuple[int, str, object]]]:
+    """Items that share at least two words with a query nobody wrote down word for word.
+
+    A sentence is never a substring of a name, so without this "sign in to a remote container"
+    reports nothing although `start_login` is indexed, and the caller builds a duplicate. More
+    shared words rank first, then rarer words, then product code before tests.
+    """
+    words = list(dict.fromkeys(w for w in _split_words(query).split() if len(w) > 1 and w not in _FILLER))
+    if len(words) < 2:
+        return words, []
+    found, seen_in = [], dict.fromkeys(words, 0)
+    for pname, item in pool:
+        text = f"{item.address} {item.doc or ''}"
+        low = text.lower()
+        if not any(w in low for w in words):  # cheap test first: nearly every item stops here
+            continue
+        split = _split_words(text)
+        hit = [w for w in words if " " + w in split]
+        for w in hit:
+            seen_in[w] += 1
+        if len(hit) >= 2:
+            found.append((hit, pname, item))
+    found.sort(key=lambda f: (-len(f[0]), registry.is_test_address(f[2].address),
+                              sum(seen_in[w] for w in f[0]), f[1], f[2].address))
+    return words, [(len(hit), pname, item) for hit, pname, item in found]
+
+
+def _print_word_matches(args, pool) -> int:
+    words, found = _word_matches(args.query, pool)
+    if not found:
+        print("no matches")
+    elif args.json:
+        print(json.dumps([{"project": p, **i.to_dict(), "words_matched": n, "words_asked": len(words)}
+                          for n, p, i in found[: args.limit]], indent=1))
+    else:
+        for n, pname, item in found[: args.limit]:
+            print(f"{pname}:{_item_line(item).lstrip()}  ({n} of {len(words)} words)")
+    return 0
+
+
 def cmd_search(args) -> int:
     query = args.query.lower()
     targets: list[tuple[str, ScaIndex]] = []
@@ -238,27 +302,20 @@ def cmd_search(args) -> int:
         idx, _ = _load_project(args)
         targets.append((idx.project_name, idx))
     results = []
-    for pname, idx in targets:
-        for item in idx.items:
-            if getattr(args, "no_tests", False) and registry.is_test_address(item.address):
-                continue
-            if args.sig_class and item.sig_class != args.sig_class:
-                continue
-            if args.lang and item.language != args.lang:
-                continue
-            hay_doc = (item.doc or "").lower()
-            if query == item.name.lower():
-                score = 3
-            elif query in item.name.lower():
-                score = 2
-            elif query in item.address.lower() or query in hay_doc:
-                score = 1
-            else:
-                continue
-            results.append((score, pname, item))
+    pool = list(_search_pool(args, targets))
+    for pname, item in pool:
+        hay_doc = (item.doc or "").lower()
+        if query == item.name.lower():
+            score = 3
+        elif query in item.name.lower():
+            score = 2
+        elif query in item.address.lower() or query in hay_doc:
+            score = 1
+        else:
+            continue
+        results.append((score, pname, item))
     if not results:
-        print("no matches")
-        return 0
+        return _print_word_matches(args, pool)
     results.sort(key=lambda r: (-r[0], r[1], r[2].address))
     if args.json:
         print(json.dumps(

@@ -253,6 +253,12 @@ whether you already have it, in any language, in any indexed repo.
 `test_*`, `*_test` and `*_spec`. It is segment-based on purpose: a substring match would
 also swallow `latest` and `contested`. Off by default, so existing behaviour is unchanged.
 
+When nothing contains the query as written, it is matched word by word, so a plain
+sentence finds code too. An item needs at least two of the words, each at the start of a
+word in its address or doc; filler words don't count. The best covered items come first,
+product code before tests. Each line then ends in `(3 of 5 words)`, and each JSON row
+carries `words_matched` and `words_asked`.
+
 ### Use cases
 
 **"Do I already have this?" across everything indexed:**
